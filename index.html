@@ -14,12 +14,15 @@
 </style>
 </head>
 <body>
-<canvas id="juego" role="img" aria-label="Fidel galopa sobre su caballo Zafiro río arriba por un valle. Barra espaciadora o toque para saltar."></canvas>
+<canvas id="juego" role="img" aria-label="Fidel galopa sobre su caballo Zafiro río arriba por un valle. Barra espaciadora o toque para saltar las piedras; cada una vale un punto."></canvas>
 <script>
 'use strict';
 
 // ---------- Ajustes del juego ----------
-const VELOCIDAD = 520;        // px/s a los que avanza Zafiro
+const VELOCIDAD = 520;        // px/s a los que empieza Zafiro
+const VELOCIDAD_MAX = 700;    // px/s a los que llega como mucho
+const ACELERA = 6;            // px/s que gana con cada piedra saltada
+const SEPARACION = [1.25, 2.4]; // s entre una piedra y la siguiente
 const ALTURA_SALTO = 135;     // px
 const DURACION_SALTO = 0.78;  // s
 const GRAVEDAD = 8 * ALTURA_SALTO / DURACION_SALTO ** 2;
@@ -30,7 +33,9 @@ const ESCALA = 1.15;          // tamaño de caballo y jinete
 const ZANCADA = 76;           // recorrido del casco apoyado
 const APOYO = 0.27;           // parte del ciclo con el casco en el suelo
 // El ciclo sale de la velocidad, para que los cascos no patinen.
-const CICLO = ZANCADA * ESCALA / (APOYO * VELOCIDAD);
+const ciclo = () => ZANCADA * ESCALA / (APOYO * juego.vel);
+// Zona de choque del caballo respecto a su centro (algo menor que el dibujo).
+const CHOQUE_ATRAS = 55, CHOQUE_DELANTE = 65;
 
 // ---------- Utilidades ----------
 const TAU = Math.PI * 2;
@@ -49,7 +54,7 @@ function ajustar() {
   const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
   lienzo.width = Math.round(w * dpr);
   lienzo.height = Math.round(h * dpr);
-  const s = Math.min(h / 540, w / 480);
+  const s = Math.min(h / 540, w / 620);
   escala = s * dpr;
   W = w / s; H = h / s;
   suelo = H - Math.max(92, H * 0.17);
@@ -64,10 +69,59 @@ const juego = {
   pedido: 0,            // tiempo que le queda al último toque
   fase: 0, pesoAire: 0, golpe: 0,
   saltos: 0, aviso: 1,
+  vel: VELOCIDAD, puntos: 0, mejor: 0, record: false, brillo: 0,
+  siguiente: 0,         // dónde irá la próxima piedra (0: aún no ha empezado)
+  chocado: false, tChoque: 0, camaraFin: 0, quieto: 0,
 };
+const piedras = [];
+try { juego.mejor = Number(localStorage.getItem('fidel-zafiro-mejor')) || 0; } catch { /* sin almacenamiento */ }
 const polvo = [];
 
-function pedirSalto() { juego.pedido = MEMORIA_SALTO; }
+function pedirSalto() {
+  if (!juego.chocado) juego.pedido = MEMORIA_SALTO;
+  else if (juego.tChoque > .7) empezar();   // la pausa evita reiniciar sin querer
+}
+
+function empezar() {
+  const j = juego;
+  piedras.length = 0;
+  Object.assign(j, { chocado: false, puntos: 0, record: false, vel: VELOCIDAD, pedido: 0, fase: 0 });
+  j.siguiente = j.camara + Math.max(W + 60, jinX() + VELOCIDAD * 1.6);
+}
+
+function ponerPiedras() {
+  const j = juego;
+  while (j.siguiente && j.siguiente < j.camara + W + 80) {
+    const doble = j.puntos >= 5 && Math.random() < .3;
+    piedras.push({ x: j.siguiente, an: doble ? 84 : 40 + Math.random() * 20, al: 28 + Math.random() * 20,
+      doble, forma: Math.floor(Math.random() * 1000), pasada: false });
+    j.siguiente += j.vel * mezcla(...SEPARACION, Math.random());
+  }
+}
+
+function revisarPiedras() {
+  const j = juego, x0 = j.camara + jinX();
+  for (const p of piedras) {
+    if (p.pasada) continue;
+    if (p.x + p.an < x0 - CHOQUE_ATRAS) {
+      p.pasada = true; j.puntos++; j.brillo = 1;
+      j.vel = Math.min(VELOCIDAD_MAX, VELOCIDAD + j.puntos * ACELERA);
+    } else if (p.x < x0 + CHOQUE_DELANTE && -j.y < p.al * .75) { chocar(p); return; }
+  }
+  if (piedras.length && piedras[0].x + piedras[0].an < j.camara - 60) piedras.shift();
+}
+
+function chocar(p) {
+  const j = juego, x0 = j.camara + jinX();
+  j.chocado = true; j.tChoque = 0; j.pedido = 0; j.vy = Math.max(0, j.vy);
+  // Zafiro queda a un lado de la piedra, nunca encima.
+  j.camaraFin = j.camara + (p.x + p.an / 2 > x0 ? p.x - (x0 + 68) : p.x + p.an - (x0 - 85));
+  levantarPolvo(jinX() + 50, 12, 1.4);
+  if (j.puntos > j.mejor) {
+    j.mejor = j.puntos; j.record = true;
+    try { localStorage.setItem('fidel-zafiro-mejor', j.mejor); } catch { /* sin almacenamiento */ }
+  }
+}
 addEventListener('keydown', e => {
   if (e.code !== 'Space') return;
   e.preventDefault();
@@ -83,7 +137,8 @@ const PATAS = [
   { tras: false, cerca: true,  pisa: 0.50 },
 ];
 
-const jinX = () => Math.max(135, W * 0.3);
+// En pantallas estrechas va más a la izquierda, para ver venir las piedras.
+const jinX = () => Math.max(130, Math.min(W * 0.3, W - 500));
 
 function levantarPolvo(x, n, fuerza) {
   for (let i = 0; i < n; i++) polvo.push({
@@ -96,10 +151,16 @@ function levantarPolvo(x, n, fuerza) {
 function actualizar(dt) {
   const j = juego;
   j.tiempo += dt;
-  j.camara += VELOCIDAD * dt;
+  if (j.chocado) {
+    j.tChoque += dt;
+    j.camara = mezcla(j.camaraFin, j.camara, Math.exp(-9 * dt));
+  } else j.camara += j.vel * dt;
+  j.quieto = limita(j.quieto + (j.chocado ? 8 : -6) * dt, 0, 1);
+  j.brillo = Math.max(0, j.brillo - dt * 2.5);
 
   if (j.pedido > 0 && !j.enAire) {
     j.enAire = true; j.vy = -IMPULSO; j.tAire = 0; j.pedido = 0; j.saltos++;
+    if (!j.siguiente) empezar();   // las piedras llegan tras el primer salto
     levantarPolvo(jinX() - 40, 7, 1);
   }
   j.pedido = Math.max(0, j.pedido - dt);
@@ -113,16 +174,18 @@ function actualizar(dt) {
       j.fase = PATAS[2].pisa;   // cae sobre las manos y sigue galopando
       levantarPolvo(jinX() + 40, 12, 1.4);
     }
-  } else {
+  } else if (!j.chocado) {
     const antes = j.fase;
-    j.fase = mod1(j.fase + dt / CICLO);
+    j.fase = mod1(j.fase + dt / ciclo());
     for (const p of PATAS)
-      if (mod1(p.pisa - antes) < dt / CICLO)
+      if (mod1(p.pisa - antes) < dt / ciclo())
         levantarPolvo(jinX() + (p.tras ? 0 : 75), 2, .7);
   }
   j.pesoAire = limita(j.pesoAire + (j.enAire ? 9 : -10) * dt, 0, 1);
   j.golpe = Math.max(0, j.golpe - dt * 4);
   if (j.saltos) j.aviso = Math.max(0, j.aviso - dt * 1.5);
+
+  if (!j.chocado) { ponerPiedras(); revisarPiedras(); }
 
   for (let i = polvo.length - 1; i >= 0; i--) {
     const p = polvo[i];
@@ -359,6 +422,10 @@ function pata(p, pose) {
     const s = pasoSalto(pose.u, p.tras), d = p.cerca ? 5 : -5;
     f = f.map((v, n) => mezcla(v, s[n] + (n === 0 ? d : 0), pose.w));
   }
+  if (pose.q > 0) {
+    const d = p.cerca ? 5 : -5, e = p.tras ? 0 : pose.r;
+    f = f.map((v, n) => mezcla(v, mezcla(n === 0 ? d : 0, SALTO_MANO[0][n] + (n === 0 ? d : 0), e), pose.q));
+  }
   const L1 = p.tras ? 43 : 35, L2 = p.tras ? 36 : 31;
   const base = pose.punto(p.tras ? -35 : 31 , p.tras ? -80 : -68);
   const hx = base[0] + f[0] * (p.tras ? .1 : .22), hy = base[1];
@@ -396,11 +463,13 @@ function dibujarPareja() {
   c.fillStyle = `rgba(60,40,20,${.32 * k})`;
   c.beginPath(); c.ellipse(x0, suelo + 3, 78 * k, 8 * k, 0, 0, TAU); c.fill();
 
-  const giro = mezcla(-.055 * Math.cos(TAU * (j.fase - .12)), mezcla(-.34, .24, suave(u)), w);
-  const bote = mezcla(-3.5 * Math.cos(TAU * (j.fase - .88)), 0, w) + 7 * Math.sin(Math.PI * j.golpe);
+  // Tras un choque: q lo deja parado y r lo encabrita un momento.
+  const q = suave(j.quieto) * (1 - w), r = j.chocado ? Math.sin(Math.PI * limita(j.tChoque / .95, 0, 1)) : 0;
+  const giro = mezcla(mezcla(-.055 * Math.cos(TAU * (j.fase - .12)), mezcla(-.34, .24, suave(u)), w), -.42 * r, q);
+  const bote = mezcla(mezcla(-3.5 * Math.cos(TAU * (j.fase - .88)), 0, w), -8.5 - r, q) + 7 * Math.sin(Math.PI * j.golpe);
   const cg = Math.cos(giro), sg = Math.sin(giro);
   const punto = (x, y) => [x * cg - (y + 80) * sg, x * sg + (y + 80) * cg - 80 + bote];
-  const pose = { w, u, punto };
+  const pose = { w, u, q, r, punto };
 
   c.save();
   c.translate(x0, suelo + j.y); c.scale(ESCALA, ESCALA);
@@ -409,7 +478,7 @@ function dibujarPareja() {
 
   c.save();
   c.translate(0, -80 + bote); c.rotate(giro); c.translate(0, 80);
-  const t = j.tiempo, alza = w * j.vy / IMPULSO;   // el pelo y el sombrero siguen al salto
+  const t = j.tiempo, alza = w * j.vy / IMPULSO + r * q;   // el pelo y el sombrero siguen al salto
 
   // Cola
   c.fillStyle = CRIN;
@@ -417,7 +486,7 @@ function dibujarPareja() {
     mechon(-49, -95 + i * 2.5, 60 - i * 8, 12, .02 - i * .24 + alza * .4, Math.sin(t * 11 - i * .8) * 6);
 
   // Cuello y cabeza
-  const cabeceo = mezcla(.07 * Math.cos(TAU * (j.fase - .5)), .1 - .2 * u, w);
+  const cabeceo = mezcla(mezcla(.07 * Math.cos(TAU * (j.fase - .5)), .1 - .2 * u, w), .05 * Math.sin(t * 1.6), q);
   c.save(); c.translate(30, -88); c.rotate(cabeceo); c.translate(-30, 88);
   c.fillStyle = PELO_LEJOS;
   c.beginPath(); c.moveTo(70, -134); c.lineTo(72, -147); c.lineTo(78, -134); c.fill();
@@ -541,6 +610,26 @@ function dibujarPareja() {
   c.restore();
 }
 
+function dibujarPiedras() {
+  for (const p of piedras) {
+    const x = p.x - juego.camara, partes = p.doble ? [[0, 48, p.al], [38, 46, p.al * .76]] : [[0, p.an, p.al]];
+    c.fillStyle = 'rgba(60,40,20,.3)';
+    c.beginPath(); c.ellipse(x + p.an / 2 - 3, suelo + 5, p.an * .6, 6, 0, 0, TAU); c.fill();
+    partes.forEach(([dx, w, h], n) => {
+      const a = k => azar(p.forma + n * 7, 200 + k), X = t => x + dx + w * t, Y = t => suelo + 6 - (h + 6) * t;
+      const cima = .38 + a(1) * .12, hombro = .72 + a(2) * .1, izq = .5 + a(3) * .15;
+      c.fillStyle = '#5f5a5c';                                     // cara en sombra
+      c.beginPath(); c.moveTo(X(0), Y(0)); c.lineTo(X(.04), Y(izq)); c.lineTo(X(cima - .1), Y(.94));
+      c.lineTo(X(cima + .14), Y(1)); c.lineTo(X(.9), Y(hombro)); c.lineTo(X(1), Y(.2)); c.lineTo(X(.96), Y(0)); c.fill();
+      c.fillStyle = '#8d8684';                                     // cara al sol
+      c.beginPath(); c.moveTo(X(cima + .02), Y(.62)); c.lineTo(X(cima + .14), Y(1)); c.lineTo(X(.9), Y(hombro));
+      c.lineTo(X(1), Y(.2)); c.lineTo(X(.96), Y(0)); c.lineTo(X(.55), Y(0)); c.fill();
+      c.fillStyle = '#b3aba5';                                     // canto superior
+      c.beginPath(); c.moveTo(X(cima - .1), Y(.94)); c.lineTo(X(cima + .14), Y(1)); c.lineTo(X(.9), Y(hombro)); c.lineTo(X(cima + .02), Y(.62)); c.fill();
+    });
+  }
+}
+
 function dibujarPolvo() {
   for (const p of polvo) {
     const t = p.t / p.vida;
@@ -578,9 +667,40 @@ function dibujar() {
   matas(.4, y1 + 16, 30, 12, '#55792f', 90, false);
   matas(.4, y1 + 40, 34, 15, '#4d722b', 95, true);
   camino();
+  dibujarPiedras();
   dibujarPareja();
   dibujarPolvo();
   dibujarAviso();
+  dibujarPuntos();
+}
+
+const cartel = (x, y, w, h, r) => {
+  c.fillStyle = 'rgba(48,34,20,.78)'; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill();
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+};
+const letra = (texto, x, y, tam, color, peso = 600) => {
+  c.font = `${peso} ${tam}px system-ui, sans-serif`; c.fillStyle = color; c.fillText(texto, x, y);
+};
+
+function dibujarPuntos() {
+  const j = juego, x = W / 2;
+  if (!j.siguiente) return;
+  if (!j.chocado) {
+    if (j.aviso) return;
+    const y = Math.max(44, H * .09);
+    cartel(x - 62, y - 30, 124, 60, 18);
+    letra(j.puntos, x, y - 7, 30 + 7 * j.brillo, j.brillo ? '#ffd76a' : '#fff4d8', 700);
+    letra('Mejor ' + j.mejor, x, y + 18, 13, '#e6d3a8');
+    return;
+  }
+  c.globalAlpha = limita((j.tChoque - .35) * 4, 0, 1);
+  const y = Math.max(36, H * .1);
+  cartel(x - 190, y, 380, 158, 22);
+  letra(j.record ? '¡Nueva mejor marca!' : '¡Cuidado con la piedra!', x, y + 28, 19, '#ffd76a');
+  letra(j.puntos + (j.puntos === 1 ? ' punto' : ' puntos'), x, y + 67, 38, '#fff4d8', 700);
+  letra('Mejor: ' + j.mejor, x, y + 101, 16, '#e6d3a8');
+  letra('Barra espaciadora o toca para seguir', x, y + 131, 16, '#fff4d8');
+  c.globalAlpha = 1;
 }
 
 // ---------- Bucle ----------
