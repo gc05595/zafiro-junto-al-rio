@@ -11,10 +11,23 @@
     touch-action: none; user-select: none; -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
+  #sonido {
+    position: fixed; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));
+    width: 48px; height: 48px; padding: 11px; border: 0; border-radius: 14px;
+    background: rgba(48,34,20,.78); color: #fff4d8; cursor: pointer;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
+  #sonido:focus-visible { outline: 3px solid #ffd76a; outline-offset: 2px; }
+  #sonido svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #sonido .no, #sonido.mudo .si { display: none; }
+  #sonido.mudo .no { display: inline; }
 </style>
 </head>
 <body>
-<canvas id="juego" role="img" aria-label="Fidel galopa sobre su caballo Zafiro río arriba por un valle. Barra espaciadora o toque para saltar las piedras; cada una vale un punto."></canvas>
+<canvas id="juego" role="img" aria-label="Fidel galopa sobre su caballo Zafiro río arriba por un valle. Barra espaciadora o toque para saltar las piedras; cada una vale un punto. También hay choclos para juntar."></canvas>
+<button id="sonido" type="button" aria-label="Silenciar">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path class="si" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="no" d="M17 9.5l5 5M22 9.5l-5 5"/></svg>
+</button>
 <script>
 'use strict';
 
@@ -62,6 +75,76 @@ function ajustar() {
 addEventListener('resize', ajustar);
 ajustar();
 
+// ---------- Sonido (todo sintetizado, sin archivos) ----------
+const boton = document.getElementById('sonido');
+let audio = null, maestro = null, ruido = null, mudo = false;
+try { mudo = localStorage.getItem('fidel-zafiro-mudo') === '1'; } catch { /* sin almacenamiento */ }
+
+// El navegador solo deja sonar después de un toque o una tecla.
+function despertarAudio(e) {
+  if (e && e.type === 'pointerdown' && e.pointerType === 'touch') return;   // en táctil vale al levantar el dedo
+  if (!audio) {
+    const Contexto = window.AudioContext || window.webkitAudioContext;
+    if (!Contexto) return;
+    audio = new Contexto();
+    maestro = audio.createGain(); maestro.gain.value = mudo ? 0 : .8; maestro.connect(audio.destination);
+    ruido = audio.createBuffer(1, audio.sampleRate * .5, audio.sampleRate);
+    const d = ruido.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (audio.state !== 'running') audio.resume().catch(() => {});
+}
+for (const tipo of ['keydown', 'pointerdown', 'pointerup', 'touchend']) addEventListener(tipo, despertarAudio, { passive: true });
+
+const suena = () => audio && audio.state === 'running' && !mudo;
+function volumen(pico, dura, sube, t) {
+  const g = audio.createGain();
+  g.gain.setValueAtTime(.0001, t);
+  g.gain.exponentialRampToValueAtTime(pico, t + sube);
+  g.gain.exponentialRampToValueAtTime(.0001, t + dura);
+  g.connect(maestro); return g;
+}
+function nota(onda, f0, f1, pico, dura, retraso = 0) {
+  const t = audio.currentTime + retraso, o = audio.createOscillator();
+  o.type = onda; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dura);
+  o.connect(volumen(pico, dura, .006, t)); o.start(t); o.stop(t + dura + .02);
+}
+function soplo(filtro, f0, f1, pico, dura, sube) {
+  const t = audio.currentTime, b = audio.createBufferSource(), f = audio.createBiquadFilter();
+  b.buffer = ruido; f.type = filtro; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dura);
+  b.connect(f); f.connect(volumen(pico, dura, sube, t)); b.start(t, Math.random() * .1, dura + .02);
+}
+const sonido = {
+  casco(p, fuerza = 1) {
+    if (!suena()) return;
+    const tono = (p.tras ? 125 : 155) * (p.cerca ? 1.1 : 1) * (.95 + Math.random() * .1);
+    nota('sine', tono, tono * .45, .34 * fuerza, .1);
+    soplo('lowpass', 1100, 300, .2 * fuerza, .06, .004);
+  },
+  salto() {
+    if (!suena()) return;
+    soplo('bandpass', 400, 1900, .3, .32, .1);
+    nota('sine', 230, 520, .16, .24);
+  },
+  choclo() {
+    if (!suena()) return;
+    nota('triangle', 988, 988, .26, .11);
+    nota('triangle', 1319, 1319, .28, .32, .075);
+  },
+};
+
+function pintarBoton() {
+  boton.classList.toggle('mudo', mudo);
+  boton.setAttribute('aria-label', mudo ? 'Activar sonido' : 'Silenciar');
+}
+boton.addEventListener('click', e => {
+  mudo = !mudo; pintarBoton(); despertarAudio();
+  if (maestro) maestro.gain.setTargetAtTime(mudo ? 0 : .8, audio.currentTime, .01);
+  try { localStorage.setItem('fidel-zafiro-mudo', mudo ? '1' : '0'); } catch { /* sin almacenamiento */ }
+  if (e.detail) boton.blur();   // tras un clic, la barra vuelve a ser para saltar
+});
+pintarBoton();
+
 // ---------- Estado ----------
 const juego = {
   tiempo: 0, camara: 0,
@@ -70,10 +153,12 @@ const juego = {
   fase: 0, pesoAire: 0, golpe: 0,
   saltos: 0, aviso: 1,
   vel: VELOCIDAD, puntos: 0, mejor: 0, record: false, brillo: 0,
+  choclos: 0, brilloChoclo: 0,
   siguiente: 0,         // dónde irá la próxima piedra (0: aún no ha empezado)
   chocado: false, tChoque: 0, camaraFin: 0, quieto: 0,
 };
 const piedras = [];
+const choclos = [];     // { x, alto, solo, tomado, t }: solo = pide un salto aparte
 try { juego.mejor = Number(localStorage.getItem('fidel-zafiro-mejor')) || 0; } catch { /* sin almacenamiento */ }
 const polvo = [];
 
@@ -84,8 +169,8 @@ function pedirSalto() {
 
 function empezar() {
   const j = juego;
-  piedras.length = 0;
-  Object.assign(j, { chocado: false, puntos: 0, record: false, vel: VELOCIDAD, pedido: 0, fase: 0 });
+  piedras.length = 0; choclos.length = 0;
+  Object.assign(j, { chocado: false, puntos: 0, choclos: 0, record: false, vel: VELOCIDAD, pedido: 0, fase: 0 });
   j.siguiente = j.camara + Math.max(W + 60, jinX() + VELOCIDAD * 1.6);
 }
 
@@ -93,10 +178,43 @@ function ponerPiedras() {
   const j = juego;
   while (j.siguiente && j.siguiente < j.camara + W + 80) {
     const doble = j.puntos >= 5 && Math.random() < .3;
-    piedras.push({ x: j.siguiente, an: doble ? 84 : 40 + Math.random() * 20, al: 28 + Math.random() * 20,
-      doble, forma: Math.floor(Math.random() * 1000), pasada: false });
+    const p = { x: j.siguiente, an: doble ? 84 : 40 + Math.random() * 20, al: 28 + Math.random() * 20,
+      doble, forma: Math.floor(Math.random() * 1000), pasada: false };
+    piedras.push(p);
     j.siguiente += j.vel * mezcla(...SEPARACION, Math.random());
+    ponerChoclos(p, j.siguiente);
   }
+}
+
+// Reparte choclos sobre la piedra p y en el hueco hasta la siguiente. Siempre alcanzables:
+// - sobre la piedra: en el arco del mismo salto que la libra;
+// - en el aire del hueco: solo si caben ese salto y los de las dos piedras, con margen;
+// - en el camino: a mitad del hueco, ya aterrizado y antes del próximo salto.
+function ponerChoclos(p, proxima) {
+  const v = juego.vel + 3 * ACELERA;   // al llegar allí irá algo más rápido
+  const nuevo = (x, alto, solo) => choclos.push({ x, alto, solo, tomado: false, t: 0 });
+  const fila = n => Array.from({ length: n }, (_, i) => i - (n - 1) / 2);
+  const cuantos = () => 1 + Math.floor(Math.random() * 3);
+  if (Math.random() < .35)
+    for (const k of fila(cuantos())) nuevo(p.x + p.an / 2 + k * 62, 278 - Math.abs(k) * 22, false);
+  const libre = proxima - p.x - p.an, medio = p.x + p.an + libre / 2;
+  if (libre > v * 2 && Math.random() < .75) nuevo(medio, 278, true);
+  else if (Math.random() < .55) for (const k of fila(cuantos())) nuevo(medio + k * 58, 26, false);
+}
+
+// Caballo y jinete, como dos cajas; montado en el suelo Fidel no llega a los del aire.
+function toca(q) {
+  const dx = q.x - juego.camara - jinX(), dy = q.alto + juego.y, m = 16;
+  return (dx > -60 - m && dx < 85 + m && dy > -m && dy < 125 + m) || (dx > -35 - m && dx < 45 + m && dy > 90 && dy < 215 + m);
+}
+
+function revisarChoclos(dt) {
+  const j = juego;
+  for (const q of choclos) {
+    if (q.tomado) q.t += dt;
+    else if (!j.chocado && toca(q)) { q.tomado = true; j.choclos++; j.brilloChoclo = 1; sonido.choclo(); }
+  }
+  while (choclos.length && choclos[0].x < j.camara - 200) choclos.shift();
 }
 
 function revisarPiedras() {
@@ -123,7 +241,7 @@ function chocar(p) {
   }
 }
 addEventListener('keydown', e => {
-  if (e.code !== 'Space') return;
+  if (e.code !== 'Space' || e.target === boton) return;
   e.preventDefault();
   if (!e.repeat) pedirSalto();
 });
@@ -157,9 +275,11 @@ function actualizar(dt) {
   } else j.camara += j.vel * dt;
   j.quieto = limita(j.quieto + (j.chocado ? 8 : -6) * dt, 0, 1);
   j.brillo = Math.max(0, j.brillo - dt * 2.5);
+  j.brilloChoclo = Math.max(0, j.brilloChoclo - dt * 2.5);
 
   if (j.pedido > 0 && !j.enAire) {
     j.enAire = true; j.vy = -IMPULSO; j.tAire = 0; j.pedido = 0; j.saltos++;
+    sonido.salto();
     if (!j.siguiente) empezar();   // las piedras llegan tras el primer salto
     levantarPolvo(jinX() - 40, 7, 1);
   }
@@ -173,19 +293,23 @@ function actualizar(dt) {
       j.y = 0; j.vy = 0; j.enAire = false; j.golpe = 1;
       j.fase = PATAS[2].pisa;   // cae sobre las manos y sigue galopando
       levantarPolvo(jinX() + 40, 12, 1.4);
+      sonido.casco(PATAS[2], 1.5);
     }
   } else if (!j.chocado) {
     const antes = j.fase;
     j.fase = mod1(j.fase + dt / ciclo());
     for (const p of PATAS)
-      if (mod1(p.pisa - antes) < dt / ciclo())
+      if (mod1(p.pisa - antes) < dt / ciclo()) {
         levantarPolvo(jinX() + (p.tras ? 0 : 75), 2, .7);
+        sonido.casco(p);
+      }
   }
   j.pesoAire = limita(j.pesoAire + (j.enAire ? 9 : -10) * dt, 0, 1);
   j.golpe = Math.max(0, j.golpe - dt * 4);
   if (j.saltos) j.aviso = Math.max(0, j.aviso - dt * 1.5);
 
   if (!j.chocado) { ponerPiedras(); revisarPiedras(); }
+  revisarChoclos(dt);
 
   for (let i = polvo.length - 1; i >= 0; i--) {
     const p = polvo[i];
@@ -558,11 +682,11 @@ function dibujarPareja() {
   const [rx, ry] = gira(30 + bx + 4, -88 + by + 106 - sube, -inclina);
   c.strokeStyle = '#7a3d1d'; c.lineWidth = 1.8;
   c.beginPath(); c.moveTo(...mano); c.quadraticCurveTo((mano[0] + rx) / 2, (mano[1] + ry) / 2 + 9, rx, ry); c.stroke();
-  c.fillStyle = '#4f7f9c'; tramo(14, -32, 5, 25, -15, 4);     // brazo lejano
-  c.fillStyle = '#7fb2cc';                                    // camisa
+  c.fillStyle = '#a58a62'; tramo(14, -32, 5, 25, -15, 4);     // brazo lejano
+  c.fillStyle = '#dcc59c';                                    // camisa
   c.beginPath(); c.moveTo(-10, 0); c.bezierCurveTo(-13, -16, -8, -34, 4, -40);
   c.bezierCurveTo(12, -42, 20, -36, 19, -28); c.bezierCurveTo(18, -16, 12, -8, 10, 1); c.closePath(); c.fill();
-  c.fillStyle = 'rgba(30,70,100,.25)';
+  c.fillStyle = 'rgba(110,75,35,.3)';
   c.beginPath(); c.moveTo(-10, 0); c.bezierCurveTo(-13, -16, -8, -34, 4, -40); c.bezierCurveTo(-1, -26, -4, -12, -1, 0); c.fill();
   c.fillStyle = '#5b3219'; c.fillRect(-10.5, -2.5, 21, 4.5);
   c.fillStyle = '#a96f47'; tramo(11, -40, 4.5, 13, -47, 4.5); // cuello
@@ -598,7 +722,7 @@ function dibujarPareja() {
   c.beginPath(); c.moveTo(-11.4, -4); c.quadraticCurveTo(0, -.6, 11.4, -4); c.stroke(); c.lineCap = 'round';
   c.restore();
   // Brazo cercano
-  c.fillStyle = '#6ba0bc'; tramo(6, -32, 6, 17, -15, 4.8); tramo(17, -15, 4.8, 31, -13, 3.8);
+  c.fillStyle = '#cdb388'; tramo(6, -32, 6, 17, -15, 4.8); tramo(17, -15, 4.8, 31, -13, 3.8);
   c.fillStyle = '#b97f54'; c.beginPath(); c.arc(...mano, 4, 0, TAU); c.fill();
   c.restore();
   // Pierna y bota
@@ -627,6 +751,47 @@ function dibujarPiedras() {
       c.fillStyle = '#b3aba5';                                     // canto superior
       c.beginPath(); c.moveTo(X(cima - .1), Y(.94)); c.lineTo(X(cima + .14), Y(1)); c.lineTo(X(.9), Y(hombro)); c.lineTo(X(cima + .02), Y(.62)); c.fill();
     });
+  }
+}
+
+function choclo(x, y, k, giro) {
+  c.save(); c.translate(x, y); c.rotate(giro); c.scale(k, k);
+  c.lineJoin = 'round';
+  c.fillStyle = '#f7d94c'; c.strokeStyle = '#7a5312'; c.lineWidth = 1.6;       // mazorca
+  c.beginPath(); c.moveTo(-7.5, 8); c.bezierCurveTo(-9.5, -6, -5, -19, 0, -20); c.bezierCurveTo(5, -19, 9.5, -6, 7.5, 8); c.closePath(); c.fill(); c.stroke();
+  c.fillStyle = '#fff1a0';                                                     // granos
+  c.beginPath();
+  for (let f = 0; f < 6; f++) for (let g = -1; g <= 1; g++) {
+    const an = f === 0 ? 2.6 : 4.4;
+    c.moveTo(g * an + 1.6, -15.5 + f * 4.2); c.ellipse(g * an, -15.5 + f * 4.2, 1.6, 1.4, 0, 0, TAU);
+  }
+  c.fill();
+  c.strokeStyle = '#2f5420'; c.lineWidth = 1.4;                                // panca
+  c.fillStyle = '#5f9a37';
+  c.beginPath(); c.moveTo(0, 19); c.bezierCurveTo(-12, 15, -13, 2, -11, -9); c.bezierCurveTo(-6, -2, -2, 6, 0, 19); c.fill(); c.stroke();
+  c.fillStyle = '#7fb84a';
+  c.beginPath(); c.moveTo(0, 19); c.bezierCurveTo(12, 15, 13, 2, 11, -9); c.bezierCurveTo(6, -2, 2, 6, 0, 19); c.fill(); c.stroke();
+  c.restore();
+}
+
+function dibujarChoclos() {
+  for (const q of choclos) {
+    const x = q.x - juego.camara, y = suelo + 6 - q.alto;
+    if (x < -60 || x > W + 60) continue;
+    if (q.tomado) {
+      const t = q.t / .45;
+      if (t >= 1) continue;
+      c.globalAlpha = 1 - t;
+      c.strokeStyle = '#fff3b0'; c.lineWidth = 3;
+      c.beginPath(); c.arc(x, y, 14 + 26 * t, 0, TAU); c.stroke();
+      choclo(x, y - 34 * t, 1 + .3 * t, .15);
+      c.globalAlpha = 1;
+      continue;
+    }
+    const v = Math.sin(juego.tiempo * 4 + q.x);
+    if (q.alto < 60) { c.fillStyle = 'rgba(60,40,20,.25)'; c.beginPath(); c.ellipse(x, suelo + 5, 13, 3.5, 0, 0, TAU); c.fill(); }
+    c.fillStyle = 'rgba(255,250,215,.42)'; c.beginPath(); c.arc(x, y + v * 2.5, 25, 0, TAU); c.fill();
+    choclo(x, y + v * 2.5, 1, .15 + v * .08);
   }
 }
 
@@ -668,6 +833,7 @@ function dibujar() {
   matas(.4, y1 + 40, 34, 15, '#4d722b', 95, true);
   camino();
   dibujarPiedras();
+  dibujarChoclos();
   dibujarPareja();
   dibujarPolvo();
   dibujarAviso();
@@ -688,18 +854,23 @@ function dibujarPuntos() {
   if (!j.chocado) {
     if (j.aviso) return;
     const y = Math.max(44, H * .09);
-    cartel(x - 62, y - 30, 124, 60, 18);
-    letra(j.puntos, x, y - 7, 30 + 7 * j.brillo, j.brillo ? '#ffd76a' : '#fff4d8', 700);
-    letra('Mejor ' + j.mejor, x, y + 18, 13, '#e6d3a8');
+    cartel(x - 119, y - 30, 114, 60, 18);
+    letra(j.puntos, x - 62, y - 7, 30 + 7 * j.brillo, j.brillo ? '#ffd76a' : '#fff4d8', 700);
+    letra('Mejor ' + j.mejor, x - 62, y + 18, 13, '#e6d3a8');
+    cartel(x + 5, y - 30, 114, 60, 18);
+    choclo(x + 34, y + 1, 1 + .2 * j.brilloChoclo, .15);
+    letra(j.choclos, x + 78, y + 1, 30 + 7 * j.brilloChoclo, j.brilloChoclo ? '#ffd76a' : '#fff4d8', 700);
     return;
   }
   c.globalAlpha = limita((j.tChoque - .35) * 4, 0, 1);
-  const y = Math.max(36, H * .1);
-  cartel(x - 190, y, 380, 158, 22);
+  const y = Math.max(28, H * .06);
+  cartel(x - 190, y, 380, 180, 22);
   letra(j.record ? '¡Nueva mejor marca!' : '¡Cuidado con la piedra!', x, y + 28, 19, '#ffd76a');
   letra(j.puntos + (j.puntos === 1 ? ' punto' : ' puntos'), x, y + 67, 38, '#fff4d8', 700);
-  letra('Mejor: ' + j.mejor, x, y + 101, 16, '#e6d3a8');
-  letra('Barra espaciadora o toca para seguir', x, y + 131, 16, '#fff4d8');
+  choclo(x - 56, y + 103, .75, .15);
+  letra(j.choclos + (j.choclos === 1 ? ' choclo' : ' choclos'), x + 10, y + 103, 20, '#ffe48a');
+  letra('Mejor marca: ' + j.mejor, x, y + 131, 14, '#e6d3a8');
+  letra('Barra espaciadora o toca para seguir', x, y + 157, 16, '#fff4d8');
   c.globalAlpha = 1;
 }
 
