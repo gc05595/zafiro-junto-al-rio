@@ -44,7 +44,7 @@ const mod1 = v => ((v % 1) + 1) % 1;
 const azar = (i, s) => { const v = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v); };
 
 // ---------- Pantalla ----------
-let W = 960, H = 540, escala = 1, suelo = 450, alto = 1;
+let W = 960, H = 540, escala = 1, suelo = 450;
 function ajustar() {
   const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
   lienzo.width = Math.round(w * dpr);
@@ -53,7 +53,6 @@ function ajustar() {
   escala = s * dpr;
   W = w / s; H = h / s;
   suelo = H - Math.max(92, H * 0.17);
-  alto = Math.min(1.7, suelo / 448);
 }
 addEventListener('resize', ajustar);
 ajustar();
@@ -142,7 +141,7 @@ function vertical(y0, y1, ...colores) {
 function cielo() {
   c.fillStyle = vertical(0, suelo - 100, '#5fa9c9', '#a9d3d8', '#fbe6bd');
   c.fillRect(0, 0, W, suelo);
-  const x = W * .8, y = suelo * .2;
+  const x = W * .8, y = suelo * .07;
   const g = c.createRadialGradient(x, y, 8, x, y, 190);
   g.addColorStop(0, 'rgba(255,248,214,.95)'); g.addColorStop(.14, 'rgba(255,240,190,.5)'); g.addColorStop(1, 'rgba(255,240,190,0)');
   c.fillStyle = g; c.fillRect(x - 190, y - 190, 380, 380);
@@ -150,7 +149,7 @@ function cielo() {
 
   const off = juego.camara * .012 + juego.tiempo * 4;
   for (let i = Math.floor((off - 160) / 330); i * 330 < off + W + 160; i++) {
-    const nx = i * 330 + azar(i, 1) * 150 - off, ny = suelo * (.07 + azar(i, 2) * .2), k = .7 + azar(i, 3) * .7;
+    const nx = i * 330 + azar(i, 1) * 150 - off, ny = suelo * (.03 + azar(i, 2) * .07), k = .7 + azar(i, 3) * .7;
     c.fillStyle = 'rgba(255,253,243,.72)';
     c.beginPath();
     c.ellipse(nx, ny, 62 * k, 9 * k, 0, 0, TAU);
@@ -197,8 +196,8 @@ function cerros(o) {
 
     // Quebradas en la ladera iluminada.
     c.fillStyle = o.quebrada;
-    for (let k = 0; k < 3; k++) {
-      const t = .2 + k * .19 + azar(i * 5 + k, s + 7) * .08;
+    for (let k = 0; k < 5; k++) {
+      const t = .12 + k * .14 + azar(i * 5 + k, s + 7) * .08;
       const qx = x + der * t, qy = top + h * mezcla(t, (1 - Math.cos(Math.PI * t)) / 2, .55) + h * .07;
       const fx = qx + der * .13, fy = Math.min(o.base, qy + h * (.3 + azar(i * 5 + k, s + 8) * .25));
       c.beginPath(); c.moveTo(qx, qy);
@@ -244,16 +243,39 @@ function rio(y0, y1) {
   }
 }
 
-function pradera(y0) {
-  const off = juego.camara * .4;
+// Las chacras: lo único verde del valle, pegado al río.
+const VERDES = ['#7fa03f', '#94b04a', '#6b9138', '#a9b852'];
+function chacrasLejanas(y0) {
+  const off = juego.camara * .15, paso = 95;
+  for (let i = Math.floor(off / paso) - 1; i * paso < off + W + paso; i++) {
+    const x = i * paso - off;
+    c.fillStyle = VERDES[Math.floor(azar(i, 120) * 4)];
+    c.beginPath(); c.moveTo(x, y0 + 4); c.lineTo(x + 14, y0 - 9); c.lineTo(x + paso + 15, y0 - 9); c.lineTo(x + paso + 1, y0 + 4); c.fill();
+  }
+}
+
+function chacras(y0) {
+  const off = juego.camara * .4, y1 = suelo - 16, paso = 300;
   const orilla = x => y0 + Math.sin((x + off) * .009) * 7 + Math.sin((x + off) * .023) * 3;
   const borde = dy => {
     c.beginPath(); c.moveTo(0, H);
     for (let x = 0; x <= W + 12; x += 12) c.lineTo(x, orilla(x) + dy);
     c.lineTo(W + 12, H); c.closePath();
   };
-  c.fillStyle = '#dcc990'; borde(-4); c.fill();
-  c.fillStyle = vertical(y0, suelo, '#a3b456', '#7d9b43'); borde(0); c.fill();
+  c.fillStyle = '#dcc290'; borde(-4); c.fill();
+  c.save(); borde(0); c.clip();
+  for (let i = Math.floor(off / paso) - 1; i * paso < off + W + paso; i++) {
+    const x = i * paso - off, sesgo = 46, a = y0 - 12;
+    c.fillStyle = VERDES[Math.floor(azar(i, 121) * 4)];
+    c.beginPath(); c.moveTo(x + sesgo, a); c.lineTo(x + sesgo + paso, a); c.lineTo(x + paso, y1); c.lineTo(x, y1); c.fill();
+    // Surcos del cultivo y bordo de tierra entre chacras
+    c.strokeStyle = 'rgba(60,85,30,.3)'; c.lineWidth = 2; c.beginPath();
+    for (let k = 1; k < 12; k++) { c.moveTo(x + sesgo + k * 25, a); c.lineTo(x + k * 25, y1); }
+    c.stroke();
+    c.strokeStyle = '#b98f5a'; c.lineWidth = 5;
+    c.beginPath(); c.moveTo(x + sesgo, a); c.lineTo(x, y1); c.stroke();
+  }
+  c.restore();
 }
 
 function matas(par, y, paso, tam, color, semilla, flores) {
@@ -276,7 +298,7 @@ function matas(par, y, paso, tam, color, semilla, flores) {
 }
 
 function camino() {
-  c.fillStyle = '#6f8d3b'; c.fillRect(0, suelo - 15, W, H);
+  c.fillStyle = '#a67a49'; c.fillRect(0, suelo - 16, W, H);
   c.fillStyle = vertical(suelo - 11, suelo + 32, '#d3ab70', '#b98a52');
   c.beginPath(); c.moveTo(0, suelo + 60);
   for (let x = 0; x <= W + 10; x += 10) c.lineTo(x, suelo - 10 + Math.sin((x + juego.camara) * .05) * 1.3);
@@ -289,14 +311,24 @@ function camino() {
     c.strokeStyle = azar(i, 73) < .5 ? 'rgba(120,80,40,.28)' : 'rgba(255,232,184,.35)';
     c.beginPath(); c.moveTo(x, y); c.lineTo(x + l, y); c.stroke();
   }
-  c.fillStyle = vertical(suelo + 30, H, '#76963d', '#4d6f2c');
+  c.fillStyle = vertical(suelo + 30, H, '#c79c62', '#a0743f');
   c.beginPath(); c.moveTo(0, H);
   for (let x = 0; x <= W + 10; x += 10) c.lineTo(x, suelo + 29 + Math.sin((x + juego.camara) * .037) * 2.5);
   c.lineTo(W + 10, H); c.fill();
+  // Ondas de arena en primer plano
+  c.lineWidth = 2.5;
+  for (let f = 0; suelo + 46 + f * 17 < H; f++) {
+    const par = 1.05 + f * .06, paso = 150, off = juego.camara * par, y = suelo + 46 + f * 17;
+    for (let i = Math.floor(off / paso) - 1; i * paso < off + W; i++) {
+      const x = i * paso + azar(i, 130 + f) * 90 - off, l = 40 + azar(i, 150 + f) * 70;
+      c.strokeStyle = azar(i, 170 + f) < .5 ? 'rgba(105,70,35,.25)' : 'rgba(255,228,175,.28)';
+      c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + l / 2, y - 5, x + l, y); c.stroke();
+    }
+  }
 }
 
 // ---------- Zafiro y Fidel ----------
-const PELO = '#50688c', PELO_LEJOS = '#33445f', LUZ = '#7d97b8', OSCURO = '#1f2a3f', OSCURO_LEJOS = '#182134';
+const PELO = '#f6f3ec', PELO_LEJOS = '#bdb6ab', CANA = '#e4dfd5', CANA_LEJOS = '#aaa398', CRIN = '#cfc8bc', HOCICO = '#8d8580';
 
 function tramo(ax, ay, ra, bx, by, rb) {
   const a = Math.atan2(by - ay, bx - ax) + Math.PI / 2, s = Math.sin(a), k = Math.cos(a);
@@ -339,12 +371,12 @@ function pata(p, pose) {
 
   c.fillStyle = p.cerca ? PELO : PELO_LEJOS;
   tramo(hx, hy, p.tras ? 17 : 13, kx, ky, p.tras ? 5.6 : 5.2);
-  c.fillStyle = p.cerca ? OSCURO : OSCURO_LEJOS;
+  c.fillStyle = p.cerca ? CANA : CANA_LEJOS;
   tramo(kx, ky, p.tras ? 5.4 : 5, fx, fy, 3.5);
   const q = 1.15 + f[2], px = fx + Math.cos(q) * 8, py = fy + Math.sin(q) * 8;
   tramo(fx, fy, 3.6, px, py, 3.3);
   c.save(); c.translate(px, py); c.rotate(q - 1.15);
-  c.fillStyle = p.cerca ? '#0f1520' : '#0c111b';
+  c.fillStyle = p.cerca ? '#4a423c' : '#38322e';
   c.beginPath(); c.moveTo(-3.8, -1.5); c.lineTo(3.8, -2.5); c.lineTo(6.8, 4.6); c.lineTo(-4.6, 4.6); c.closePath(); c.fill();
   c.restore();
 }
@@ -380,7 +412,7 @@ function dibujarPareja() {
   const t = j.tiempo, alza = w * j.vy / IMPULSO;   // el pelo y el sombrero siguen al salto
 
   // Cola
-  c.fillStyle = OSCURO;
+  c.fillStyle = CRIN;
   for (let i = 0; i < 3; i++)
     mechon(-49, -95 + i * 2.5, 60 - i * 8, 12, .02 - i * .24 + alza * .4, Math.sin(t * 11 - i * .8) * 6);
 
@@ -399,16 +431,14 @@ function dibujarPareja() {
   c.bezierCurveTo(72, -110, 66, -112, 64, -108);
   c.bezierCurveTo(58, -98, 54, -88, 46, -72);
   c.lineTo(20, -70); c.closePath(); c.fill();
-  c.fillStyle = OSCURO;                                    // hocico
+  c.fillStyle = HOCICO;                                    // hocico
   c.beginPath(); c.moveTo(97, -117); c.lineTo(104, -110); c.bezierCurveTo(108, -105, 105, -99, 99, -99);
   c.bezierCurveTo(95, -98.5, 92, -101, 90, -103); c.quadraticCurveTo(96, -108, 97, -117); c.fill();
-  c.fillStyle = '#eef1f2';                                 // lucero
-  c.beginPath(); c.moveTo(80, -135); c.lineTo(86, -129); c.lineTo(91, -122); c.lineTo(83, -128); c.fill();
   c.fillStyle = PELO; c.beginPath(); c.moveTo(64, -135); c.lineTo(68, -150); c.lineTo(74, -136); c.fill();
   c.fillStyle = '#0d121c'; c.beginPath(); c.ellipse(80, -126, 2.3, 2, .5, 0, TAU); c.fill();
   c.fillStyle = '#fff'; c.beginPath(); c.arc(80.7, -126.7, .7, 0, TAU); c.fill();
-  c.fillStyle = '#6b7890'; c.beginPath(); c.ellipse(102, -106, 1.3, 1.8, .6, 0, TAU); c.fill();
-  c.fillStyle = OSCURO;                                    // crin
+  c.fillStyle = '#4d4643'; c.beginPath(); c.ellipse(102, -106, 1.3, 1.8, .6, 0, TAU); c.fill();
+  c.fillStyle = CRIN;                                      // crin
   for (let i = 0; i < 7; i++) {
     const s = i / 6;
     mechon(mezcla(27, 69, s), mezcla(-107, -139, s) + Math.sin(s * Math.PI) * 3, 26 - s * 5, 11, .3 + alza * .5, Math.sin(t * 13 - i * .9) * 3.5);
@@ -426,9 +456,9 @@ function dibujarPareja() {
   c.bezierCurveTo(45, -60, 32, -54, 16, -55);
   c.bezierCurveTo(-4, -55, -18, -64, -34, -64);
   c.bezierCurveTo(-48, -64, -55, -72, -54, -84); c.fill();
-  c.fillStyle = 'rgba(125,151,184,.4)';
+  c.fillStyle = 'rgba(255,255,255,.8)';
   c.beginPath(); c.ellipse(-36, -91, 13, 8, -.2, 0, TAU); c.fill();
-  c.fillStyle = 'rgba(20,30,50,.2)';
+  c.fillStyle = 'rgba(120,100,80,.25)';
   c.beginPath(); c.moveTo(46, -66); c.bezierCurveTo(38, -55, 28, -54, 16, -55); c.bezierCurveTo(-4, -55, -18, -64, -34, -64);
   c.bezierCurveTo(-10, -71, 24, -58, 46, -66); c.fill();
   c.restore();
@@ -459,11 +489,11 @@ function dibujarPareja() {
   const [rx, ry] = gira(30 + bx + 4, -88 + by + 106 - sube, -inclina);
   c.strokeStyle = '#7a3d1d'; c.lineWidth = 1.8;
   c.beginPath(); c.moveTo(...mano); c.quadraticCurveTo((mano[0] + rx) / 2, (mano[1] + ry) / 2 + 9, rx, ry); c.stroke();
-  c.fillStyle = '#cfc6b3'; tramo(14, -32, 5, 25, -15, 4);     // brazo lejano
-  c.fillStyle = '#f3ecdc';                                    // camisa
+  c.fillStyle = '#4f7f9c'; tramo(14, -32, 5, 25, -15, 4);     // brazo lejano
+  c.fillStyle = '#7fb2cc';                                    // camisa
   c.beginPath(); c.moveTo(-10, 0); c.bezierCurveTo(-13, -16, -8, -34, 4, -40);
   c.bezierCurveTo(12, -42, 20, -36, 19, -28); c.bezierCurveTo(18, -16, 12, -8, 10, 1); c.closePath(); c.fill();
-  c.fillStyle = 'rgba(120,100,70,.18)';
+  c.fillStyle = 'rgba(30,70,100,.25)';
   c.beginPath(); c.moveTo(-10, 0); c.bezierCurveTo(-13, -16, -8, -34, 4, -40); c.bezierCurveTo(-1, -26, -4, -12, -1, 0); c.fill();
   c.fillStyle = '#5b3219'; c.fillRect(-10.5, -2.5, 21, 4.5);
   c.fillStyle = '#a96f47'; tramo(11, -40, 4.5, 13, -47, 4.5); // cuello
@@ -474,7 +504,13 @@ function dibujarPareja() {
   c.fillStyle = '#2b1a12';
   c.beginPath(); c.moveTo(6, -60); c.lineTo(11, -60); c.lineTo(10, -50); c.quadraticCurveTo(6, -48, 6, -54); c.fill();
   c.beginPath(); c.arc(20, -53.5, 1.2, 0, TAU); c.fill();
-  c.strokeStyle = '#7c4a2c'; c.lineWidth = 1.2; c.beginPath(); c.arc(18.5, -48, 3.2, .3, 1.5); c.stroke();
+  // Bigote
+  c.beginPath(); c.moveTo(24.5, -48.6); c.quadraticCurveTo(20, -50.2, 15.5, -46.2); c.quadraticCurveTo(14.6, -44.6, 14.8, -43.6);
+  c.quadraticCurveTo(18, -45.4, 21, -45.2); c.quadraticCurveTo(24.6, -45, 24.5, -48.6); c.fill();
+  // Lentes
+  c.fillStyle = 'rgba(235,248,255,.22)'; c.strokeStyle = '#1b1512'; c.lineWidth = 1.3;
+  c.beginPath(); c.arc(19.6, -53.4, 3.7, 0, TAU); c.fill(); c.stroke();
+  c.beginPath(); c.moveTo(15.9, -54); c.lineTo(8, -55); c.moveTo(23.2, -54.2); c.lineTo(25.2, -54.4); c.stroke();
   // Pañuelo al viento
   c.fillStyle = '#c9402f';
   mechon(6, -41, 19, 6, .1 + alza * .5, Math.sin(t * 14) * 2.5);
@@ -493,7 +529,7 @@ function dibujarPareja() {
   c.beginPath(); c.moveTo(-11.4, -4); c.quadraticCurveTo(0, -.6, 11.4, -4); c.stroke(); c.lineCap = 'round';
   c.restore();
   // Brazo cercano
-  c.fillStyle = '#e4dac5'; tramo(6, -32, 6, 17, -15, 4.8); tramo(17, -15, 4.8, 31, -13, 3.8);
+  c.fillStyle = '#6ba0bc'; tramo(6, -32, 6, 17, -15, 4.8); tramo(17, -15, 4.8, 31, -13, 3.8);
   c.fillStyle = '#b97f54'; c.beginPath(); c.arc(...mano, 4, 0, TAU); c.fill();
   c.restore();
   // Pierna y bota
@@ -527,23 +563,23 @@ function dibujar() {
   c.setTransform(escala, 0, 0, escala, 0, 0);
   const y0 = suelo - 138, y1 = suelo - 70;     // orillas del río
   cielo();
-  cerros({ par: .025, paso: 330, ancho: 330, base: y0 + 2, min: 190 * alto, max: 285 * alto, semilla: 10,
-    luz: ['#a9b3a6', '#b9bf9f'], sombra: ['#7d97a0', '#9db0a2'], quebrada: 'rgba(110,135,135,.3)', bruma: 'rgba(240,228,192,.6)' });
-  cerros({ par: .06, paso: 390, ancho: 290, base: y0 + 2, min: 95 * alto, max: 190 * alto, semilla: 20,
-    luz: ['#b5a663', '#98a45a'], sombra: ['#6d7f58', '#71874f'], quebrada: 'rgba(90,100,55,.32)', bruma: 'rgba(238,226,180,.42)' });
-  cerros({ par: .11, paso: 300, ancho: 230, base: y0 + 2, min: 28 * alto, max: 70 * alto, semilla: 30,
-    luz: ['#8f9f48', '#869a48'], sombra: ['#5f7b3d', '#66803f'], quebrada: 'rgba(70,95,45,.3)', bruma: 'rgba(225,220,160,.2)' });
-  arboleda(.15, y0 + 3, 34, 15, ['#4e7038', '#5c7f3d', '#6d8c42'], 80);
+  const n = Math.max(1, y0 / 390);             // en vertical, cerros también más anchos
+  // Cerros de Iquipí: secos, de arena y tierra, casi hasta el borde del cielo.
+  cerros({ par: .025, paso: 215 * n, ancho: 300 * n, base: y0 + 2, min: y0 * .84, max: y0 * .97, semilla: 10,
+    luz: ['#dcc096', '#e2c9a0'], sombra: ['#b8946c', '#c9a67c'], quebrada: 'rgba(150,110,75,.28)', bruma: 'rgba(240,218,178,.5)' });
+  cerros({ par: .06, paso: 370 * n, ancho: 270 * n, base: y0 + 2, min: y0 * .42, max: y0 * .7, semilla: 20,
+    luz: ['#c89a62', '#d1a970'], sombra: ['#8f6341', '#a57a50'], quebrada: 'rgba(110,70,42,.3)', bruma: 'rgba(232,202,152,.35)' });
+  cerros({ par: .11, paso: 300 * n, ancho: 230 * n, base: y0 + 2, min: y0 * .1, max: y0 * .25, semilla: 30,
+    luz: ['#b3824f', '#bd8f5b'], sombra: ['#7d5437', '#8f6540'], quebrada: 'rgba(90,55,32,.3)', bruma: 'rgba(225,190,135,.2)' });
+  chacrasLejanas(y0);
+  arboleda(.15, y0 + 3, 48, 14, ['#4e7038', '#5c7f3d', '#6d8c42'], 80);
   rio(y0, y1);
-  pradera(y1);
-  matas(.45, y1 + 14, 38, 13, '#6d8a3a', 90, false);
-  matas(.68, y1 + 40, 52, 16, '#64832f', 95, true);
+  chacras(y1);
+  matas(.4, y1 + 16, 30, 12, '#55792f', 90, false);
+  matas(.4, y1 + 40, 34, 15, '#4d722b', 95, true);
   camino();
-  matas(1, suelo - 10, 60, 13, '#5a7a2d', 100, true);
   dibujarPareja();
   dibujarPolvo();
-  matas(1, suelo + 36, 44, 17, '#557a2b', 105, true);
-  matas(1.3, H + 6, 74, 44, '#3a5a22', 110, false);
   dibujarAviso();
 }
 
