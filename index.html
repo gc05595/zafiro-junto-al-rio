@@ -246,6 +246,8 @@ addEventListener('keydown', e => {
   if (!e.repeat) pedirSalto();
 });
 lienzo.addEventListener('pointerdown', e => { e.preventDefault(); pedirSalto(); });
+// en un celular no hay barra espaciadora: el cartel solo habla de tocar
+const COMO = matchMedia('(hover: none) and (pointer: coarse)').matches ? 'Toca' : 'Barra espaciadora o toca';
 lienzo.addEventListener('contextmenu', e => e.preventDefault());
 
 const PATAS = [
@@ -807,7 +809,7 @@ function dibujarAviso() {
   if (!juego.aviso) return;
   c.globalAlpha = juego.aviso;
   c.font = '600 19px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  const texto = 'Barra espaciadora o toca para saltar', w = c.measureText(texto).width + 40, y = Math.max(40, H * .09);
+  const texto = COMO + ' para saltar', w = c.measureText(texto).width + 40, y = Math.max(40, H * .09);
   c.fillStyle = 'rgba(48,34,20,.72)'; c.beginPath(); c.roundRect((W - w) / 2, y - 20, w, 40, 20); c.fill();
   c.fillStyle = '#fff4d8'; c.fillText(texto, W / 2, y + 1);
   c.globalAlpha = 1;
@@ -870,7 +872,7 @@ function dibujarPuntos() {
   choclo(x - 56, y + 103, .75, .15);
   letra(j.choclos + (j.choclos === 1 ? ' choclo' : ' choclos'), x + 10, y + 103, 20, '#ffe48a');
   letra('Mejor marca: ' + j.mejor, x, y + 131, 14, '#e6d3a8');
-  letra('Barra espaciadora o toca para seguir', x, y + 157, 16, '#fff4d8');
+  letra(COMO + ' para seguir', x, y + 157, 16, '#fff4d8');
   c.globalAlpha = 1;
 }
 
